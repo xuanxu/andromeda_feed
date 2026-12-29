@@ -10,3 +10,5 @@ gem 'nasa_apod'
 gem 'rake'
 gem 'faraday'
 gem 'faraday-multipart'
+
+gem 'minitest', group: :test

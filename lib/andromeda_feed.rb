@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require_relative 'util'
+require_relative 'poetry_db'
+require 'fileutils'
 
 class AndromedaFeed
   include Util
@@ -70,7 +72,44 @@ class AndromedaFeed
     m31_in_apod
   end
 
+  def post_poems(poems, target, history: 'tmp/posted_poems')
+    raise ArgumentError, 'Choose mastodon, bluesky or x' unless %w[mastodon bluesky x].include?(target)
+
+    # The same works can match on every run. Record each successful delivery
+    # before trying the next one, including when two tasks run concurrently.
+    FileUtils.mkdir_p(File.dirname(history))
+    File.open(history, 'a+') do |file|
+      raise 'Cannot lock poem history' unless file.flock(File::LOCK_EX)
+      file.rewind
+      posted = file.readlines(chomp: true)
+      poems.each do |poem|
+        key = "#{target} #{poem.url}"
+        next if posted.include?(key)
+
+        post_poem(poem, target)
+        file.puts key
+        file.flush
+        posted << key
+        puts "Posted #{poem.title} to #{target}"
+      end
+    end
+  end
+
   def emojis
     %w(✨ 🛰 🌠 💫 🚀 🌌 💥 ⚡️ 📃 🔭 🌟)
+  end
+
+  private
+
+  def post_poem(poem, target)
+    text = "#{poem.caption}\n#{poem.url}"
+    case target
+    when 'mastodon'
+      raise 'Mastodon post failed' unless mastodon_post(text, nil).success?
+    when 'bluesky'
+      raise 'Bluesky post failed' unless bluesky_post(poem.caption, poem.url, nil)&.success?
+    when 'x'
+      x_client.post('tweets', { text: text }.to_json)
+    end
   end
 end
